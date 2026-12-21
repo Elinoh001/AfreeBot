@@ -1,86 +1,90 @@
 ﻿import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../application/engine_controller.dart';
+import '../application/session_controller.dart';
+
+final _selectedProvider = FutureProvider<String?>(
+  (ref) => sessionChannel.invokeMethod<String>('selected'),
+);
 
 class ControlScreen extends ConsumerWidget {
   const ControlScreen({super.key});
 
+  Future<void> _choose(BuildContext context, WidgetRef ref) async {
+    final apps = await sessionChannel.invokeListMethod<Map<Object?, Object?>>('apps');
+    if (!context.mounted || apps == null) return;
+    final app = await showModalBottomSheet<Map<Object?, Object?>>(
+      context: context,
+      builder: (context) => ListView(
+        children: [
+          for (final app in apps)
+            ListTile(
+              title: Text(app['label'] as String),
+              subtitle: Text(app['package'] as String),
+              onTap: () => Navigator.of(context).pop(app),
+            ),
+        ],
+      ),
+    );
+    if (app == null) return;
+    await sessionChannel.invokeMethod('select', app);
+    ref.invalidate(_selectedProvider);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final engine = ref.watch(engineProvider);
-    final controller = ref.read(engineProvider.notifier);
-    final source = ref.watch(taskSourceProvider);
-    final theme = Theme.of(context);
-    final task = engine.task;
+    final session = ref.watch(sessionProvider);
+    final controller = ref.read(sessionProvider.notifier);
+    final status = session.status;
+    final paused = status == SessionStatus.paused;
+    final running = status == SessionStatus.running;
+    final busy = status == SessionStatus.starting || status == SessionStatus.stopping;
 
-    final label = switch (engine.status) {
-      EngineStatus.idle => 'Prêt',
-      EngineStatus.running => 'En cours',
-      EngineStatus.paused => 'En pause',
-      EngineStatus.stopped => 'Arrêté',
-      EngineStatus.error => 'Erreur',
+    final label = switch (status) {
+      SessionStatus.idle => 'Prêt',
+      SessionStatus.starting => 'Démarrage',
+      SessionStatus.running => 'En cours',
+      SessionStatus.paused => 'En pause',
+      SessionStatus.stopping => 'Arrêt en cours',
+      SessionStatus.stopped => 'Arrêté',
+      SessionStatus.error => 'Erreur',
     };
-    String two(int value) => value.toString().padLeft(2, '0');
-    final duration = '${two(engine.elapsed ~/ 3600)}:'
-        '${two(engine.elapsed ~/ 60 % 60)}:${two(engine.elapsed % 60)}';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Espace de contrôle')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(label, style: theme.textTheme.headlineMedium),
-                  Text('Source : ${source.name} (aucun gain réel)'),
-                  const SizedBox(height: 16),
-                  Text(engine.isActive && task != null
-                      ? task.label
-                      : 'Aucune tâche en cours'),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: engine.isActive && task != null
-                        ? engine.progress / task.seconds
-                        : 0,
-                  ),
-                  const SizedBox(height: 16),
-                  Text('Tâches traitées : ${engine.completed}'),
-                  Text('Durée active : $duration'),
-                ],
-              ),
+          ListTile(
+            title: const Text('Application Afree'),
+            subtitle: Text(ref.watch(_selectedProvider).value ?? 'Non choisie'),
+            trailing: TextButton(
+              onPressed: running || paused ? null : () => _choose(context, ref),
+              child: const Text('Choisir'),
             ),
           ),
+          Text(label, style: Theme.of(context).textTheme.headlineMedium),
+          Text('Durée : ${session.elapsed.toString().split('.').first}'),
+          if (session.error != null)
+            Text(
+              session.error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: engine.status == EngineStatus.running
+          FilledButton(
+            onPressed: running || busy
                 ? null
-                : controller.start,
-            icon: const Icon(Icons.play_arrow),
-            label: Text(
-              engine.status == EngineStatus.paused ? 'REPRENDRE' : 'ACTIVER',
-            ),
+                : () => controller.send(paused ? 'resume' : 'start'),
+            child: Text(paused ? 'REPRENDRE' : 'ACTIVER'),
           ),
-          FilledButton.tonalIcon(
-            onPressed: engine.status == EngineStatus.running
-                ? controller.pause
-                : null,
-            icon: const Icon(Icons.pause),
-            label: const Text('PAUSE'),
+          FilledButton.tonal(
+            onPressed: running ? () => controller.send('pause') : null,
+            child: const Text('PAUSE'),
           ),
-          OutlinedButton.icon(
-            onPressed: engine.isActive ? controller.stop : null,
-            icon: const Icon(Icons.stop),
-            label: const Text('ARRÊTER'),
+          OutlinedButton(
+            onPressed: running || paused ? () => controller.send('stop') : null,
+            child: const Text('ARRÊTER'),
           ),
-          const SizedBox(height: 16),
-          Text('Journal', style: theme.textTheme.titleMedium),
-          if (engine.log.isEmpty) const Text('Aucun événement'),
-          for (final line in engine.log) Text(line),
         ],
       ),
     );
