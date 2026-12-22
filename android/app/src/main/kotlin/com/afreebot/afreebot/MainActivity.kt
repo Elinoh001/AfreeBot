@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -87,6 +89,12 @@ class MainActivity : FlutterActivity() {
 
     private fun activate() {
         if (SessionService.status in listOf("STARTING", "RUNNING", "PAUSED")) return
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+            return SessionService.update("ERROR", "Autorisez l'affichage par-dessus les applications, puis touchez ACTIVER")
+        }
         val target = prefs.getString("package", null)
             ?: return SessionService.update("ERROR", "Choisissez d'abord l'application Afree")
         val launch = packageManager.getLaunchIntentForPackage(target)
@@ -116,3 +124,4 @@ class MainActivity : FlutterActivity() {
         else SessionService.update("ERROR", "Autorisez les notifications dans les réglages Android")
     }
 }
+

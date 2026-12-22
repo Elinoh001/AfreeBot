@@ -33,6 +33,8 @@ class SessionService : Service() {
         }
     }
 
+    private val overlay by lazy { SessionOverlay(this) }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -46,7 +48,7 @@ class SessionService : Service() {
                 } else {
                     startForeground(1, notification)
                 }
-                manager().cancel(2)
+                manager().cancel(2); overlay.show()
                 update("RUNNING")
             } catch (e: Exception) {
                 update("ERROR", "Service impossible : ${e.message}")
@@ -55,17 +57,17 @@ class SessionService : Service() {
             PAUSE -> if (status == "RUNNING") {
                 total = elapsed()
                 update("PAUSED")
-                manager().notify(1, build("PAUSED"))
+                manager().notify(1, build("PAUSED")); overlay.refresh()
             }
             RESUME -> if (status == "PAUSED") {
                 since = SystemClock.elapsedRealtime()
                 update("RUNNING")
-                manager().notify(1, build("RUNNING"))
+                manager().notify(1, build("RUNNING")); overlay.refresh()
             }
             STOP -> if (status == "RUNNING" || status == "PAUSED") {
                 total = elapsed()
                 update("STOPPING")
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                overlay.hide(); stopForeground(STOP_FOREGROUND_REMOVE)
                 update("STOPPED")
                 manager().notify(2, build("STOPPED"))
                 stopSelf()
@@ -75,6 +77,7 @@ class SessionService : Service() {
     }
 
     override fun onDestroy() {
+        overlay.hide()
         if (status == "RUNNING" || status == "PAUSED") {
             total = elapsed()
             update("STOPPED")
@@ -131,3 +134,4 @@ class SessionService : Service() {
         return builder.build()
     }
 }
+
